@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.ghostty-observatory.power</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__CONFIG_DIR__/bin/space-power-watch</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>GHOSTTY_CONFIG_DIR</key>
+        <string>__CONFIG_DIR__</string>
+    </dict>
+    <key>StartInterval</key>
+    <integer>30</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/tmp/com.ghostty-observatory.power.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/com.ghostty-observatory.power.err.log</string>
+</dict>
+</plist>

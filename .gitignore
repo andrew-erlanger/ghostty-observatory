@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+plates/
+*.png
+power-mode.conf
+preset-mode.conf
+space-power.conf
+*.tmp
+*.observatory-backup.*
