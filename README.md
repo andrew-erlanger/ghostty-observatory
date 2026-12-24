@@ -96,6 +96,8 @@ If the optional Background Watcher was enabled, disable it on Tab 1 of `space` f
 
 This backs up your Ghostty `config`, removes the Observatory block and installed links/scripts, and leaves the generated plates in `~/.config/ghostty/plates/`. Press **Cmd+Shift+,** afterward.
 
-## Credits
+## License & Credits
 
-Deep-field imagery from [Euclid's view of the Perseus Cluster of galaxies](https://euclid.caltech.edu/image/euclid20231107e-euclid-s-view-of-the-perseus-cluster-of-galaxies) (`euclid20231107e`) — ESA/Euclid/Euclid Consortium/NASA, image processing by J.-C. Cuillandre (CEA Paris-Saclay) and G. Anselmi, licensed under [CC BY-SA 3.0 IGO](https://creativecommons.org/licenses/by-sa/3.0/igo/).
+Code is licensed under the [MIT License](LICENSE).
+
+Deep-field imagery from [Euclid's view of the Perseus Cluster of galaxies](https://euclid.caltech.edu/image/euclid20231107e-euclid-s-view-of-the-perseus-cluster-of-galaxies) (`euclid20231107e`) — ESA/Euclid/Euclid Consortium/NASA, image processing by J.-C. Cuillandre (CEA Paris-Saclay) and G. Anselmi. The original image, generated plates, and demo clips showing Euclid imagery remain licensed under [CC BY-SA 3.0 IGO](https://creativecommons.org/licenses/by-sa/3.0/igo/).
