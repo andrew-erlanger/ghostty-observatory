@@ -13,17 +13,47 @@ A Ghostty 1.3.1 (macOS Metal) terminal environment pairing a real 4K archival **
 ## Features
 
 - **Real Archival Euclid Perseus Deep Field (Dark & Light):** Pre-graded `3840×2400` native crop of ESA/Euclid's Perseus Cluster (`plates/deepfield.png`, `maxRGB <= 0.36`) paired with `Moonfly` (`>= 0.58`), plus a mathematically dual **Daytime Palomar Observatory Negative** (`plates/deepfield-light.png`, `minRGB >= 0.68`) paired with `Modus Operandi Tinted` (`<= 0.35`) — giving airtight text-vs-galaxy separation in a single shader pass without touching TUI panels.
+
+  <p>
+    <img src="assets/feature-plates.webp" width="540" alt="Side-by-side detail of Dark Observatory (Moonfly) and Daytime Palomar Negative (Modus Operandi Tinted) over the same Euclid Perseus stars and colored git log output"><br>
+    <sub><em>Side-by-side detail: Dark <code>Moonfly</code> plate (&le; 0.36) vs. Daytime Palomar Negative (<code>Modus Operandi Tinted</code>, &ge; 0.68) over the same Euclid Perseus region, showing colored output and subtle protective text moats.</em></sub>
+  </p>
+
 - **Chaotic 3-Body Relativistic System (Kerr + Schwarzschild + Pulsar):** An offline 3D N-body RK4 simulation (12-harmonic seamless ~75 s periodic Fourier orbit) rendered via a 28-step algebraic geodesic raymarch (`inversesqrt` only, zero `pow`/`sqrt` in-loop) layered strictly between the deep field and your text:
   - **Primary fast-spinning Kerr black hole (`BH1_SPIN = 0.92`):** Lense-Thirring frame dragging producing an asymmetric D-shaped shadow, shrunk prograde ISCO with horizon plunge redshift, azimuthal lensing twist on real Euclid galaxies, and spin-coupled Blandford-Znajek polar synchrotron jets.
   - **Secondary non-rotating Schwarzschild black hole (`BH2_SPIN = 0.0`):** Classic circular shadow with a wider inner disk gap for direct visual contrast, plus mutual eyebrow lensing at conjunctions.
   - **Optical neutron star / pulsar (3rd body):** $10^6\text{ K}$ incandescent blue-white core that bends light itself and wraps into curved Einstein arcs when eclipsed behind either black hole, sweeping finite-$c$ Archimedean light-cylinder spiral beams, dynamic cool illumination onto nearby black-hole disks, and a wispy magnetospheric bow-shock shimmer during close flybys past `BH1`.
+
+  <p>
+    <img src="assets/feature-trinary.webp" width="380" alt="High-resolution close-up of the Kerr black hole D-shaped shadow, circular Schwarzschild shadow, and blue-white pulsar with curved spiral beams over lensed Euclid galaxies"><br>
+    <sub><em>High-resolution 3-body close-up: fast-spinning Kerr D-shaped shadow and Doppler-beamed approaching disk (right), circular Schwarzschild shadow with wider inner gap (left), and incandescent pulsar with local lensing and curved spiral beams (bottom-left).</em></sub>
+  </p>
+
 - **Quadrupolar gravitational waves** from the three-body orbit travel outward in a two-arm spiral. The plus and cross polarizations ($h_+$ and $h_\times$) gently stretch and shear the Euclid field, with a subtle wavelength shift that fades with distance in both dark Observatory and Daytime Palomar Negative.
+
 - **Relativistic Wavelength-Shifting Lensing:** Gravitational redshift ($\sqrt{1 - r_s/r}$) and orbital/frame-dragging Doppler shift applied continuously across the accretion disks, lensed pulsar Einstein arcs, lensed real Euclid Perseus galaxies, and cursor lensing waves.
+
+  <p>
+    <img src="assets/feature-redshift.webp" width="360" alt="Close-up of relativistic wavelength-shifting lensing showing an eclipsed pulsar stretched into an orange-red Einstein arc with ice-blue tips and redshifted secondary counter-images"><br>
+    <sub><em>Relativistic wavelength-shifting lensing (captured at temporary <code>RELATIVISTIC_SHIFT_STRENGTH = 2.0</code>; default <code>1.0</code>): eclipsed pulsar stretched into a redshifted orange-red Einstein arc with ice-blue tips, redshifted secondary counter-images, disk Doppler asymmetry, and mutual black-hole eyebrow lensing.</em></sub>
+  </p>
+
 - **Cursor Singularity & Text Optics:**
   - The Einstein micro-lens glides smoothly between cursor positions with gravitational redshift and subpixel dispersion. The shadow and galaxy-colored photon rim stay on the active cell, keeping its glyph sharp.
   - Each move launches a traveling quadrupolar wave aligned with the direction of motion. Typing produces small ripples. Longer jumps send a stronger, wider wave with a blue leading edge and a red trailing edge.
   - Subtle outward gravitational lensing around all text (`TEXT_LENS_PX`), a protective background moat around every character, harmonic starlight tinting on overlapping neutral text, sparse typing-triggered twinkling across real Euclid stars/galaxies, drifting foreground cosmic dust, and a focus-regain lensing wake with calm slate/parchment desaturation on unfocused splits.
+
+  <p>
+    <img src="assets/feature-cursor.webp" width="440" alt="Zoomed-in close-up of the gliding Einstein micro-lens, dark cursor shadow, bright photon rim, and long-jump lensing sweeps around terminal text"><br>
+    <sub><em>Zoomed cursor optics close-up: gliding Einstein micro-lens, dark cursor shadow, photon rim with subtle chromatic dispersion/accretion arcs, and long-jump lensing sweeps while glyphs stay sharp.</em></sub>
+  </p>
+
 - **Four Presets, 70 Live `#define` Knobs & Power Controls:** Interactive TUI (`space`) switching between **Observatory**, **Daytime Palomar**, **Quiet Reading** (~0% idle GPU), and **Liquid Glass** (macOS 27 `macos-glass-regular`), live toggling of all 11 `ENABLE_*` shader layers, optional macOS Dark/Light appearance sync, and an opt-in `launchd` battery protection watcher.
+
+  <p>
+    <img src="assets/feature-tui.webp" width="460" alt="Interactive space control TUI browsing all 7 tabs with live reload indicator, presets, 11 layer toggles, and shader sliders"><br>
+    <sub><em>Interactive <code>space</code> control TUI browsing all 7 tabs (presets, power policy, 11 layer toggles, and 70 live shader sliders) with native <code>[LIVE RELOAD OK]</code>.</em></sub>
+  </p>
 
 ## Installation
 
