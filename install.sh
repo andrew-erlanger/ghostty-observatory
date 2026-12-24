@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 CONFIG_DIR="${GHOSTTY_CONFIG_DIR:-$HOME/.config/ghostty}"
+LOCAL_BIN_DIR="${LOCAL_BIN_DIR:-$HOME/.local/bin}"
 mode=symlink
 plates=auto
 for arg in "$@"; do
@@ -19,6 +20,7 @@ Usage: ./install.sh [--symlink | --copy | --uninstall] [--build-plates | --no-pl
   --build-plates  Rebuild both plates even if present
   --no-plates     Skip plate generation (default builds missing plates)
 Set GHOSTTY_CONFIG_DIR to override ~/.config/ghostty.
+Set LOCAL_BIN_DIR to override ~/.local/bin for space and space-toggle.
 HELP
             exit 0 ;;
         *) echo "Unknown option: $arg (see --help)" >&2; exit 2 ;;
@@ -27,7 +29,7 @@ done
 
 files=(
     shaders/deepfield-singularity.glsl
-    bin/space-menu bin/space-power-watch bin/space_power.py
+    bin/space-menu bin/space-toggle bin/space-power-watch bin/space_power.py bin/space_shader.py
     scripts/solve_trinary.py scripts/trinary_orbit.json scripts/trinary_orbit.glsl.inc
     scripts/build_plates.py launchd/com.ghostty-observatory.power.plist.in README.md
 )
@@ -42,24 +44,17 @@ for dir in "${dirs[@]}"; do
         exit 1
     fi
 done
-display="$CONFIG_DIR"
-if [[ "$CONFIG_DIR" == "$HOME/.config/ghostty" ]]; then
-    display='~/.config/ghostty'
-fi
-
 edit_config() {
-    python3 -B - "$mode" "$CONFIG_DIR" "$display" "$REPO_DIR/config.snippet" <<'PY'
+    python3 -B - "$mode" "$CONFIG_DIR" "$REPO_DIR/config.snippet" <<'PY'
 from datetime import datetime
 from pathlib import Path
 import re
-import shlex
 import shutil
 import sys
 
-mode, root, display, template = sys.argv[1:]
+mode, root, template = sys.argv[1:]
 config = Path(root) / "config"
-command = display if display == "~/.config/ghostty" else shlex.quote(display)
-snippet = Path(template).read_text().replace("__CONFIG_DIR_DISPLAY__", command)
+snippet = Path(template).read_text()
 begin = "# >>> ghostty-observatory >>>"
 end = "# <<< ghostty-observatory <<<"
 if not config.exists():
@@ -68,21 +63,26 @@ if not config.exists():
     sys.exit()
 
 original = config.read_bytes().decode()
+legacy = re.compile(
+    r"^[ \t]*keybind[ \t]*=[ \t]*(?:cmd\+ctrl|ctrl\+cmd)\+"
+    r"(?:s[ \t]*=[ \t]*text:[ \t]*(?:[^\r\n]*?/)?space-menu|a[ \t]*=[ \t]*text:[ \t]*(?:[^\r\n]*?/)?space-toggle)"
+    r"(?=[\\ \t\r\n]|$)[^\n]*(?:\n|$)", re.I | re.M)
+clean = legacy.sub("", original)
 if mode != "uninstall":
     refs = ("shaders/deepfield-singularity.glsl", "preset-mode.conf", "power-mode.conf")
-    if all(ref in original for ref in refs):
-        sys.exit()
-    updated = original + f"\n{begin}\n{snippet}{end}\n"
+    updated = clean
+    if not all(ref in clean for ref in refs):
+        updated += f"\n{begin}\n{snippet}{end}\n"
 else:
     block = rf"(?ms)(?:\n)?^{re.escape(begin)}\r?\n.*?^{re.escape(end)}(?:\r?\n|$)"
-    updated, count = re.subn(block, "", original)
-    if not count and snippet in original:
-        updated = original.replace(snippet, "", 1)
+    updated, count = re.subn(block, "", clean)
+    if not count and snippet in clean:
+        updated = clean.replace(snippet, "", 1)
     elif not count:
         # A fresh install has no markers. Match complete settings, keeping
         # user changes to the same keys and all unrelated shader entries.
         managed = set(snippet.splitlines()) - {""}
-        lines = original.splitlines(keepends=True)
+        lines = clean.splitlines(keepends=True)
         if any("shaders/deepfield-singularity.glsl" in line or
                line.strip() in ("config-file = ?preset-mode.conf", "config-file = ?power-mode.conf")
                for line in lines):
@@ -91,11 +91,41 @@ else:
             if not updated.strip():
                 updated = ""
 
+if updated == original:
+    sys.exit()
 backup = config.with_name("config.observatory-backup." + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
 shutil.copy2(config, backup)
 print(f"Backed up config to {backup}")
 config.write_bytes(updated.encode())
 PY
+}
+
+wire_commands() {
+    python3 -B - "$mode" "$LOCAL_BIN_DIR" "$CONFIG_DIR" "$REPO_DIR" <<'PYLINK'
+from pathlib import Path
+import sys
+
+mode, local, config, repo = sys.argv[1:]
+roots = [Path(root).resolve() for root in (config, repo)]
+links = []
+for name, script in (("space", "space-menu"), ("space-toggle", "space-toggle")):
+    link = Path(local) / name
+    target = Path(config).absolute() / "bin" / script
+    if link.parent.resolve() / name == roots[0] / "bin" / script:
+        continue
+    if link.is_symlink() and any(root in link.resolve().parents for root in roots):
+        links.append((link, target))
+    elif mode != "uninstall":
+        if link.exists() or link.is_symlink():
+            sys.exit(f"Refusing to replace unrelated {link}. Choose another LOCAL_BIN_DIR.")
+        links.append((link, target))
+
+for link, target in links:
+    if link.is_symlink():
+        link.unlink()
+    if mode != "uninstall":
+        link.symlink_to(target)
+PYLINK
 }
 
 if [[ "$mode" == uninstall ]]; then
@@ -106,9 +136,10 @@ import sys
 sys.path.insert(0, sys.argv[1])
 menu = runpy.run_path(sys.argv[1] + "/space-menu")
 if any(menu["watchers"]()):
-    sys.exit("Run space-menu and press [w] to remove the watcher first, then retry uninstall.")
+    sys.exit("Run space and select Background Watcher on tab 1 to remove the watcher first, then retry uninstall.")
 PY
     edit_config
+    wire_commands
     for file in "${files[@]}" preset-mode.conf power-mode.conf space-power.conf; do
         rm -f "$CONFIG_DIR/$file"
     done
@@ -123,6 +154,8 @@ fi
 for dir in "${dirs[@]}"; do
     mkdir -p "$CONFIG_DIR/$dir"
 done
+mkdir -p "$LOCAL_BIN_DIR"
+wire_commands
 for file in "${files[@]}"; do
     dest="$CONFIG_DIR/$file"
     if [[ "$mode" == copy ]]; then
@@ -151,4 +184,8 @@ if [[ "$plates" == force || ( "$plates" != skip &&
         printf '\n'
     fi
 fi
-echo "Installed in $CONFIG_DIR. Reload Ghostty with Cmd+Shift+,"
+echo "Installed in $CONFIG_DIR. Run space or space-toggle. For an initial reload, press Cmd+Shift+, in Ghostty."
+case ":${PATH:-}:" in
+    *":$LOCAL_BIN_DIR:"*) ;;
+    *) echo "Add $LOCAL_BIN_DIR to PATH to run these commands." ;;
+esac

@@ -1,5 +1,13 @@
 # Ghostty Deep-Field Observatory
 
+![Ghostty Deep-Field Observatory live terminal demo showing the Euclid Perseus Cluster plate, orbiting Kerr and Schwarzschild black holes, lensed pulsar, and gravitational cursor ripples](assets/demo.webp)
+
+*Observatory (Dark) — Euclid Perseus deep-field plate (`Moonfly`), chaotic Kerr + Schwarzschild + pulsar 3-body lensing, and gliding gravitational cursor waves.*
+
+![Ghostty Daytime Palomar Negative live terminal demo showing the inverted Euclid Perseus Cluster archival negative on warm cream paper with dark-ink text and relativistic 3-body lensing](assets/demo-light.webp)
+
+*Daytime Palomar (Light) — Inverted Euclid Perseus archival negative on warm `#fbf7f0` paper (`Modus Operandi Tinted`) with subtractive silver-halide lensing and ink optics.*
+
 A Ghostty 1.3.1 (macOS Metal) terminal environment pairing a real 4K archival **Euclid Perseus Cluster** deep-field plate (`euclid20231107e`, 100,000+ galaxies) with a real-time relativistic 3-body GPU shader, gravitational cursor singularity, and interactive control menu — engineered to stay crisp and legible for daily coding.
 
 ## Features
@@ -9,11 +17,13 @@ A Ghostty 1.3.1 (macOS Metal) terminal environment pairing a real 4K archival **
   - **Primary fast-spinning Kerr black hole (`BH1_SPIN = 0.92`):** Lense-Thirring frame dragging producing an asymmetric D-shaped shadow, shrunk prograde ISCO with horizon plunge redshift, azimuthal lensing twist on real Euclid galaxies, and spin-coupled Blandford-Znajek polar synchrotron jets.
   - **Secondary non-rotating Schwarzschild black hole (`BH2_SPIN = 0.0`):** Classic circular shadow with a wider inner disk gap for direct visual contrast, plus mutual eyebrow lensing at conjunctions.
   - **Optical neutron star / pulsar (3rd body):** $10^6\text{ K}$ incandescent blue-white core that bends light itself and wraps into curved Einstein arcs when eclipsed behind either black hole, sweeping finite-$c$ Archimedean light-cylinder spiral beams, dynamic cool illumination onto nearby black-hole disks, and a wispy magnetospheric bow-shock shimmer during close flybys past `BH1`.
+- **Quadrupolar gravitational waves** from the three-body orbit travel outward in a two-arm spiral. The plus and cross polarizations ($h_+$ and $h_\times$) gently stretch and shear the Euclid field, with a subtle wavelength shift that fades with distance in both dark Observatory and Daytime Palomar Negative.
 - **Relativistic Wavelength-Shifting Lensing:** Gravitational redshift ($\sqrt{1 - r_s/r}$) and orbital/frame-dragging Doppler shift applied continuously across the accretion disks, lensed pulsar Einstein arcs, lensed real Euclid Perseus galaxies, and cursor lensing waves.
 - **Cursor Singularity & Text Optics:**
-  - Persistent Einstein micro-lens around `iCurrentCursor` with gravitational redshift, exterior subpixel dispersion, anti-ghosting guard (glyphs never smear or duplicate), **accretion feeding** (the cursor's tight exterior photon rim flares in the color of whatever real Euclid galaxy sits underneath), and a Doppler-tinted (blue-leading / red-trailing) expanding gravitational shockwave on cursor jumps.
+  - The Einstein micro-lens glides smoothly between cursor positions with gravitational redshift and subpixel dispersion. The shadow and galaxy-colored photon rim stay on the active cell, keeping its glyph sharp.
+  - Each move launches a traveling quadrupolar wave aligned with the direction of motion. Typing produces small ripples. Longer jumps send a stronger, wider wave with a blue leading edge and a red trailing edge.
   - Subtle outward gravitational lensing around all text (`TEXT_LENS_PX`), a protective background moat around every character, harmonic starlight tinting on overlapping neutral text, sparse typing-triggered twinkling across real Euclid stars/galaxies, drifting foreground cosmic dust, and a focus-regain lensing wake with calm slate/parchment desaturation on unfocused splits.
-- **Four Presets, 63 Live `#define` Knobs & Power Controls:** Interactive TUI (`space-menu`) switching between **Observatory**, **Daytime Palomar**, **Quiet Reading** (~0% idle GPU), and **Liquid Glass** (macOS 27 `macos-glass-regular`), live toggling of all 9 `ENABLE_*` shader layers, optional macOS Dark/Light appearance sync, and an opt-in `launchd` battery auto-pause watcher.
+- **Four Presets, 70 Live `#define` Knobs & Power Controls:** Interactive TUI (`space`) switching between **Observatory**, **Daytime Palomar**, **Quiet Reading** (~0% idle GPU), and **Liquid Glass** (macOS 27 `macos-glass-regular`), live toggling of all 11 `ENABLE_*` shader layers, optional macOS Dark/Light appearance sync, and an opt-in `launchd` battery protection watcher.
 
 ## Installation
 
@@ -30,12 +40,17 @@ into `~/.config/ghostty`. Keep this checkout in place. This mode is recommended
 for development and updates. For a standalone installation, run
 **`./install.sh --copy`**. Rerun that command to refresh copied files.
 
-The installer creates a new `config` from `config.snippet` or backs up an
-existing config before appending a marked block. If the shader and both
-includes are already referenced, it leaves the config alone. Your plates
-and existing policy files stay in place. For a custom location, export
-`GHOSTTY_CONFIG_DIR` as an absolute path in your shell before installing
-and keep it set when running the controls or uninstalling.
+Both modes link `space` and `space-toggle` into `~/.local/bin`. If needed, add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Set `LOCAL_BIN_DIR`
+to choose another command directory. Set `GHOSTTY_CONFIG_DIR` to use a different
+Ghostty directory. Use absolute paths and keep the variables exported when
+running the commands, upgrading or uninstalling.
+
+The installer creates a new `config` from `config.snippet` or appends a marked
+block if the shader and both includes are not already configured. Upgrades
+remove Observatory’s old Cmd+Ctrl+S and Cmd+Ctrl+A `text:` shortcuts, which
+could type shell commands into the active program. Existing configs are
+backed up only when changed. Plates and policy files stay in place.
 
 ### Building the plates
 
@@ -55,51 +70,84 @@ both PNGs. The installer accepts `--no-plates` to defer generation and
 
 ## Quick Start
 
-Once the plates are built, press **Cmd+Shift+,** in Ghostty to load the configuration. At an idle shell prompt,
-press **Cmd+Ctrl+S** or run `~/.config/ghostty/bin/space-menu`. The shortcut types
-and submits a shell command, so use it at a prompt.
+Once the plates are built, press **Cmd+Shift+,** if Ghostty needs an initial
+reload. Run `space` in a terminal to open the editor. Run `space-toggle` to
+cycle through animated, paused and shader-off.
 
-## Controls
-
-| Key | Action |
+| Tab | Controls |
 | --- | --- |
-| o | Observatory (dark Moonfly, Euclid Perseus, Kerr trinary and pulsar) |
-| y | Daytime Palomar (light Modus Operandi Tinted, indigo and sepia negative on cream paper) |
-| d | Quiet Reading (Euclid Perseus + paused idle animation, ~0% GPU) |
-| l | Liquid Glass (Moonfly and floating trinary, requires Cmd+Q and reopen) |
-| t | Toggle Follow macOS Dark/Light |
-| a | Cycle animation through auto, on and off |
-| b | Toggle pause on battery |
-| p | Enter a minimum charge from 0 to 100 |
-| 1–4 | Toggle the trinary scene, pulsar, primary jets and wavelength shifts |
-| 5–9 | Toggle cursor optics, text lens, typing sparkles, foreground dust and focus wake |
-| w | Install or remove the 30-second watcher. If a legacy watcher appears, press once to remove it and again to install the current one |
-| r | Force application of saved changes and try a live reload |
-| q | Quit |
+| 1 · Presets & Power | Observatory, Daytime Palomar, Quiet Reading, Liquid Glass, mode, battery thresholds, theme sync and Background Watcher |
+| 2 · Layers | All 11 shader switches |
+| 3 · Trinary | Position, scale, orbit, black holes, disks and flares |
+| 4 · Pulsar & Waves | Neutron star, jets, gravitational waves and spectral shifts |
+| 5 · Cursor | Lens, jump waves and focus wake |
+| 6 · Typography | Glyph lens, halo and inactive appearance |
+| 7 · Plate & Dust | Exposure, drift, typing effects, twinkle and dust |
 
-Preset, policy and shader changes save and apply immediately. The menu tries
-a live reload and reports the result. Ghostty must be frontmost and macOS must
-allow Accessibility and Automation. If the menu prompts you, press **Cmd+Shift+,**
-in Ghostty. Use **[r]** to reapply the saved settings and retry the reload.
+Use **Tab**, **Shift+Tab** or **1–7** to change tabs. Move with **↑/↓** or
+**j/k**. Adjust sliders with **←/→** or **−/+**, **[ ]** for quarter steps
+and **{ }** for quadruple steps. **Enter** or **Space** selects a preset,
+toggles a switch or watcher, cycles the mode or opens exact numeric entry.
+For `BINARY_POS`, edit either X or Y or type both as `0.76, 0.62`.
+
+Press **/** to filter all 70 shader definitions and power and preset controls.
+Press **Enter** to navigate the results. **r** restores the highlighted shader
+knob and **R** asks before restoring all shader defaults. **Esc** cancels an
+edit or clears the filter. **q** or **Esc** exits from the main view.
+
+### Shell commands
+
+```sh
+space --status                   # also the default when input or output is redirected
+space on                         # or off, shader-off, auto
+space preset daytime             # or observatory, quiet-reading, liquid-glass
+space get BH1_SPIN
+space set BH1_SPIN 0.92
+space set ENABLE_GRAV_WAVES 1
+space set BINARY_POS 'vec2(0.76, 0.62)'   # or '0.76, 0.62'
+space-toggle off --no-reload
+space-toggle --status
+```
+
+Append `--no-reload` to a mode, preset, set or toggle command to save without
+reloading. Both `space on` and `space-toggle on` leave Quiet Reading for
+Observatory when necessary.
+
+### Live reload
+
+Every edit saves immediately and requests `reload_config` through Ghostty
+1.3.1’s native AppleScript dictionary (`Ghostty.sdef`). This works even when
+Ghostty is unfocused and requires no Accessibility permission. macOS may ask
+for Automation access on first use. If AppleScript is disabled, permission is
+denied, or no terminal is available, the editor shows **MANUAL RELOAD**.
+Press **Cmd+Shift+,** in Ghostty to apply saved changes.
 
 **Liquid Glass** changes window opacity. When entering or leaving it, quit
 Ghostty completely with **Cmd+Q** and reopen it. Native fullscreen disables
 opacity. A live reload alone cannot apply that change.
 
-**Daytime Palomar** uses the same Euclid field as Observatory. Press **[y]**
-for the photographic negative or **[o]** for the dark plate. With
-`FOLLOW_SYSTEM_THEME=true` (**[t]**), macOS appearance overrides that choice
+**Daytime Palomar** uses a photographic negative of Observatory’s Euclid field.
+With `FOLLOW_SYSTEM_THEME=true`, macOS appearance overrides that choice
 for Observatory, Daytime and Quiet Reading. The theme and plate switch together.
 Liquid Glass always uses Moonfly without a plate. Tracking defaults to off.
 
-**Quiet Reading** always pauses idle animation. For all other presets,
-`MODE=on` forces animation and `off` pauses it. In the default `auto` mode,
-animation pauses on battery if enabled or below the charge threshold even on AC.
+**Power modes** are saved in `space-power.conf`. In `MODE=auto` (default),
+`DISABLE_SHADER_ON_BATTERY=true` disables the shader whenever the Mac draws
+battery power, including in Quiet Reading. Turn it off to
+use `PAUSE_ON_BATTERY` (default true) instead. Auto also pauses
+below `MIN_BATTERY_PCT` (default 30), even on AC.
+
+`MODE=on` forces animation except in Quiet Reading. `MODE=off` pauses idle
+animation while keeping the shader available for redraws. `MODE=shader-off`
+clears the shader with an empty `custom-shader =` in `power-mode.conf`
+(0% shader GPU). Both paused and shader-off modes set
+`cursor-style-blink = false`. Choosing Observatory, Daytime Palomar or Liquid Glass from
+explicit shader-off restores auto mode.
 
 The optional watcher checks power and appearance every 30 seconds. Without it,
 run `~/.config/ghostty/bin/space-power-watch` after a power or appearance change.
-If the files updated while Ghostty was in the background, press **Cmd+Shift+,**
-when you return. Both commands accept `--status` for a read-only report.
+The watcher checks Automation permission silently. If it cannot reload,
+use **Cmd+Shift+,**. All three commands accept `--status` for a read-only report.
 The watcher also accepts `--force` and `--no-reload`.
 
 ## Files
@@ -110,21 +158,22 @@ The checkout also contains `install.sh` and `config.snippet`.
 
 | Path | Purpose |
 | --- | --- |
-| `config` | Appearance, plate, shader, menu binding and optional preset/power overrides |
+| `config` | Appearance, plate, shader and optional preset/power overrides |
 | `plates/deepfield.png` | Pre-graded Euclid Perseus background |
 | `plates/deepfield-light.png` | Daytime Palomar negative on `#fbf7f0` paper |
 | `shaders/deepfield-singularity.glsl` | Active Ghostty 1.3.1 fragment shader with Kerr/Schwarzschild trinary & embedded orbit |
 | `scripts/solve_trinary.py`, `scripts/trinary_orbit.json`, `scripts/trinary_orbit.glsl.inc` | Offline orbit solver, fit data and coefficients |
 | `space-power.conf` | Preset, animation mode, battery settings and optional macOS appearance sync |
 | `preset-mode.conf` | Generated preset override (theme/plate/opacity/blur) |
-| `power-mode.conf` | Generated animation override |
-| `bin/space-menu`, `bin/space-power-watch` | Interactive controls and one-shot policy application |
+| `power-mode.conf` | Generated shader, animation and cursor blink override |
+| `bin/space-menu`, `bin/space-toggle`, `bin/space-power-watch` | Menu, quick mode switching and one-shot policy application |
+| `bin/space_shader.py` | Shader parser, ranges, factory defaults and validation |
 | `bin/space_power.py` | Shared preset, power detection, file handling and reload helper |
 | `scripts/build_plates.py` | Download, crop, grade and write both plates |
 | `launchd/com.ghostty-observatory.power.plist.in` | LaunchAgent template rendered by the menu |
 | `README.md` | This guide |
 
-**[w]** manages `~/Library/LaunchAgents/com.ghostty-observatory.power.plist`.
+**Background Watcher** on tab 1 manages `~/Library/LaunchAgents/com.ghostty-observatory.power.plist`.
 The agent runs at load and every 30 seconds. Logs go to
 `/tmp/com.ghostty-observatory.power.out.log` and
 `/tmp/com.ghostty-observatory.power.err.log`.
@@ -132,28 +181,33 @@ The agent runs at load and every 30 seconds. Logs go to
 ## Shader tuning
 
 Edit the top `#define` block in `shaders/deepfield-singularity.glsl` and reload.
-In symlink mode, edits and menu layer toggles update the shader in the checkout.
+In symlink mode, edits from the TUI and CLI update the shader in the checkout.
 In copy mode they affect the installed copy, which a reinstall replaces.
-The nine `ENABLE_*` switches use 0 or 1.
+The 70 live `#define` knobs include 11 `ENABLE_*` layer switches (0 or 1).
+Use the Layers tab to toggle `ENABLE_GRAV_WAVES`. The spiral requires
+`ENABLE_BINARY_BH` and the cursor wave requires `ENABLE_CURSOR_SINGULARITY`.
+The lens still glides when quadrupolar waves are off.
 The pulsar and jets depend on `ENABLE_BINARY_BH`. The fitted orbit stays fixed
 when the optical mass settings change.
 
 - `BINARY_*` and `BH1_*` / `BH2_*` control placement, camera, orbit, disks, lens masses, capture radii and Kerr spin (`BH1_SPIN = 0.92` prograde Kerr with shrunk ISCO, horizon plunge redshift and spin-coupled jets; `BH2_SPIN = 0.0` circular Schwarzschild).
+- `ENABLE_HOTSPOT_FLARES` (default 1) simulates magnetic reconnection near the innermost stable circular orbit (ISCO) of the Kerr primary BH1. A hot spot orbits, spreads and fades, producing quasi-periodic oscillations (QPOs) as Doppler beaming changes its brightness. Each cycle varies the starting angle and radius. `BH1_FLARE_INTENSITY` sets peak brightness (default 0.85) and `BH1_FLARE_PERIOD` sets the cycle in seconds (default 16, minimum 4). Flares require `ENABLE_BINARY_BH` and a disk with absolute spin above 0.05.
+- `GW_STRENGTH` scales the spiral strain and frequency ripple. `GW_WAVELENGTH` sets the spacing in window heights (default 0.22, minimum 0.04).
 - `NS_*`, `JET_INTENSITY` and `RELATIVISTIC_SHIFT_STRENGTH` tune the pulsar, curved light-cylinder spiral beams (`NS_BEAM_SPIRAL`), close-flyby bow-shock shimmer (`NS_SHOCK_INTENSITY`), polar jets and spectral response.
+- `CURSOR_GLIDE_SPEED` sets the exponential lens glide rate in inverse seconds (default 20). Higher values bring the lens to the cursor faster.
 - `CURSOR_*`, `JUMP_*` and `FOCUS_WAKE_STRENGTH` set lens size, feeding, dispersion, rim, jump wave and focus-regain lensing wake.
 - `TEXT_*`, `HALO_*`, `UNFOCUSED_DIM` and `UNFOCUSED_DESAT` tune glyph protection, dimming and unfocused slate or parchment desaturation.
 - `PLATE_*`, `TYPE_*` (including `TYPE_STIR_STRENGTH` for typing-flow plasma/pulsar stir), `AMBIENT_TWINKLE`, `SPIKE_BREATHE_STRENGTH` and `FORE_DUST_*` set exposure, drift, sparkle timing and dust.
 
 ## Disable or uninstall
 
-Press **[d]** for Quiet Reading or cycle **[a]** to `off` to pause idle
-animation in the current preset. To disable the shader while keeping the
-plate, comment out `custom-shader = shaders/deepfield-singularity.glsl`
-in your Ghostty config and press **Cmd+Shift+,**.
+Use `space off` to pause idle animation or `space shader-off` to disable the
+shader while keeping the preset and its plate. Use `space auto` to resume
+automatic control.
 
-Before uninstalling, open `~/.config/ghostty/bin/space-menu`. If the
-`com.ghostty-observatory.power` watcher or a legacy watcher is present,
-press **[w]** to remove it, then **[q]**. From the checkout, run
+Before uninstalling, open `space`. If a current or legacy watcher is present,
+select **Background Watcher** on tab 1 and press **Enter** to remove it.
+Quit with **q**. From the checkout, run
 
 ```sh
 ./install.sh --uninstall
@@ -161,7 +215,7 @@ press **[w]** to remove it, then **[q]**. From the checkout, run
 
 Uninstall stops if a watcher is still installed or loaded. It backs up
 `config` as `config.observatory-backup.<timestamp>`, strips the Observatory
-block or matching settings, and removes managed files and local policy
+block or matching settings, and removes managed command links, files and local policy
 overrides. It keeps the PNGs in `plates/` for reuse or manual deletion.
 Press **Cmd+Shift+,** to reload Ghostty.
 

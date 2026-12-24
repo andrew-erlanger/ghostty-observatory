@@ -1,4 +1,6 @@
 """Power policy and file operations shared by the Ghostty controls."""
+from __future__ import annotations
+
 import os
 from pathlib import Path
 import re
@@ -25,8 +27,9 @@ background-opacity = 0.84
 background-blur = macos-glass-regular
 """
 PRESETS = ("observatory", "daytime", "quiet-reading", "liquid-glass")
+MODES = ("auto", "on", "off", "shader-off")
 DEFAULTS = dict(PRESET="observatory", MODE="auto", PAUSE_ON_BATTERY="true",
-                MIN_BATTERY_PCT="30", FOLLOW_SYSTEM_THEME="false")
+                DISABLE_SHADER_ON_BATTERY="true", MIN_BATTERY_PCT="30", FOLLOW_SYSTEM_THEME="false")
 
 
 def read(path):
@@ -57,13 +60,28 @@ def settings():
         key, _, value = line.partition("#")[0].partition("=")
         key, value = key.strip(), value.strip().lower()
         if ((key == "PRESET" and value in PRESETS)
-                or (key == "MODE" and value in ("auto", "on", "off"))
-                or (key in ("PAUSE_ON_BATTERY", "FOLLOW_SYSTEM_THEME")
+                or (key == "MODE" and value in MODES)
+                or (key in ("PAUSE_ON_BATTERY", "DISABLE_SHADER_ON_BATTERY", "FOLLOW_SYSTEM_THEME")
                     and value in ("true", "false"))
                 or (key == "MIN_BATTERY_PCT" and re.fullmatch(r"[0-9]{1,3}", value)
                     and int(value) <= 100)):
             result[key] = value
     return result
+
+
+def update_policy(updates: dict, policy: dict | None = None) -> dict:
+    if policy is None:
+        policy = settings()
+    source = read(POLICY)
+    for key, value in updates.items():
+        pattern = rf"^([ \t]*{re.escape(key)}[ \t]*=[ \t]*)[^#\n]*?(?=[ \t]*(?:#|$))"
+        source, count = re.subn(pattern, lambda m: m[1] + value, source, flags=re.M)
+        if not count:
+            if source and not source.endswith("\n"):
+                source += "\n"
+            source += f"{key}={value}\n"
+    save(POLICY, source)
+    return {**policy, **updates}
 
 
 def macos_is_dark() -> bool:
@@ -103,21 +121,50 @@ def battery():
             charge[2].strip() if charge else "charge unavailable")
 
 
-def desired(policy, state):
-    if policy["PRESET"] == "quiet-reading":
-        return False
+def desired_mode(policy, state) -> str:
+    mode = policy["MODE"]
+    if mode in ("shader-off", "off"):
+        return mode
+    quiet = policy["PRESET"] == "quiet-reading"
+    if mode == "on":
+        return "off" if quiet else "on"
     source, pct, _ = state
-    if policy["MODE"] != "auto":
-        return policy["MODE"] == "on"
-    return not ((policy["PAUSE_ON_BATTERY"] == "true" and source == "Battery Power")
-                or (pct is not None and pct < int(policy["MIN_BATTERY_PCT"])))
+    on_battery = source == "Battery Power"
+    low_battery = pct is not None and pct < int(policy["MIN_BATTERY_PCT"])
+    if on_battery and policy["DISABLE_SHADER_ON_BATTERY"] == "true":
+        return "shader-off"
+    if quiet or (on_battery and policy["PAUSE_ON_BATTERY"] == "true") or low_battery:
+        return "off"
+    return "on"
+
+
+def desired(policy, state) -> bool:
+    return desired_mode(policy, state) == "on"
+
+
+def override_content(mode: str) -> str:
+    paused = "custom-shader-animation = false\ncursor-style-blink = false\n"
+    return {
+        "on": "custom-shader-animation = true\n",
+        "off": paused,
+        "shader-off": "custom-shader =\n" + paused,
+    }[mode]
+
+
+def active_override_mode() -> str:
+    source = read(OVERRIDE)
+    if re.search(r"^custom-shader[ \t]*=[ \t]*$", source, re.M):
+        return "shader-off"
+    for value, mode in (("false", "off"), ("true", "on")):
+        if re.search(rf"^custom-shader-animation[ \t]*=[ \t]*{value}\b", source, re.M):
+            return mode
+    return "unset"
 
 
 def apply_policy(policy, state, force=False, missing_only=False) -> bool:
     """Atomically replace each changed include before requesting a reload."""
-    animation = str(desired(policy, state)).lower()
     outputs = ((PRESET_FILE, preset_content(policy)),
-               (OVERRIDE, f"custom-shader-animation = {animation}\n"))
+               (OVERRIDE, override_content(desired_mode(policy, state))))
     changed = False
     for path, content in outputs:
         if missing_only and path.exists():
@@ -131,54 +178,59 @@ def apply_policy(policy, state, force=False, missing_only=False) -> bool:
 def summary(policy, state):
     source, pct, charging = state
     percentage = f"{pct}%" if pct is not None else "N/A"
-    current = re.search(r"^custom-shader-animation\s*=\s*(true|false)", read(OVERRIDE), re.M)
-    active = current[1] if current else "unset"
     appearance = "Dark / Moonfly" if resolved_appearance(policy) == "dark" else "Light / Modus Operandi Tinted"
-    return (f"Preset = {policy['PRESET']}   {appearance}\n"
+    return (f"Preset = {policy['PRESET']}   {appearance}   MODE = {policy['MODE']}\n"
             f"FOLLOW_SYSTEM_THEME = {policy['FOLLOW_SYSTEM_THEME']}   {source}  {percentage}  {charging}\n"
-            f"power-mode.conf = {active}   desired = {str(desired(policy, state)).lower()}")
+            f"DISABLE_SHADER_ON_BATTERY = {policy['DISABLE_SHADER_ON_BATTERY']}\n"
+            f"power-mode.conf = {active_override_mode()}   desired = {desired_mode(policy, state)}")
 
 
-def permitted():
-    # Preflight both TCC checks without requesting permission or opening Settings.
-    import ctypes as c
-    api = c.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
-    if not api.AXIsProcessTrusted():
-        return False
-    target = (c.c_void_p * 2)()
-    bundle = b"com.apple.systemevents"
-    if api.AECreateDesc(int.from_bytes(b"bund", "big"), bundle, len(bundle), c.byref(target)):
-        return False
+def ghostty_running() -> bool:
     try:
-        wildcard = int.from_bytes(b"****", "big")
-        return api.AEDeterminePermissionToAutomateTarget(c.byref(target), wildcard, wildcard, False) == 0
-    finally:
-        api.AEDisposeDesc(c.byref(target))
+        return subprocess.run(["pgrep", "-ix", "ghostty"], timeout=2,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
-def reload_ghostty() -> bool:
+def automation_permitted() -> bool:
+    """Check Apple Events access without asking the user from launchd."""
+    import ctypes as c
+    try:
+        api = c.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        target = (c.c_void_p * 2)()  # AEDesc, including pointer alignment
+        bundle = b"com.mitchellh.ghostty"
+        if api.AECreateDesc(int.from_bytes(b"bund", "big"), bundle, len(bundle), c.byref(target)):
+            return False
+        try:
+            wildcard = int.from_bytes(b"****", "big")
+            return api.AEDeterminePermissionToAutomateTarget(
+                c.byref(target), wildcard, wildcard, False) == 0
+        finally:
+            api.AEDisposeDesc(c.byref(target))
+    except (OSError, AttributeError):
+        return False
+
+
+def reload_ghostty(interactive: bool = True) -> bool:
+    if not ghostty_running() or (not interactive and not automation_permitted()):
+        return False
     script = """
-    with timeout of 1 second
-        tell application "System Events"
-            tell process "ghostty"
-                if frontmost then
-                    click menu item "Reload Configuration" of menu "Ghostty" of menu bar item "Ghostty" of menu bar 1
-                    return "reloaded"
-                end if
-            end tell
+    with timeout of 2 seconds
+        tell application "Ghostty"
+            if (count of terminals) > 0 then
+                return (perform action "reload_config" on terminal 1) as text
+            end if
         end tell
     end timeout
-    return "not-frontmost"
+    return "no-terminals"
     """
-    quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
     try:
-        if subprocess.run(["pgrep", "-x", "ghostty"], **quiet).returncode == 0 and permitted():
-            result = subprocess.run(["osascript", "-e", script], capture_output=True,
-                                    text=True, timeout=2)
-            return result.returncode == 0 and result.stdout.strip() == "reloaded"
-    except (OSError, AttributeError, subprocess.SubprocessError):
-        pass
-    return False
+        result = subprocess.run(["osascript", "-e", script], capture_output=True,
+                                text=True, timeout=2.5)
+        return result.returncode == 0 and result.stdout.strip().lower() == "true"
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def reload_message(reloaded, restart):

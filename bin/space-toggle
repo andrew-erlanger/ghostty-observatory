@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Cycle Ghostty shader states or select a power policy."""
+import argparse
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import space_power as power
+
+LABELS = {
+    "on": "ANIMATED (full GPU shader)",
+    "off": "PAUSED (~0% idle GPU, no cursor blink)",
+    "shader-off": "SHADER OFF (0% shader GPU)",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", nargs="?", choices=power.MODES)
+    parser.add_argument("--status", action="store_true", help="report only")
+    parser.add_argument("--no-reload", action="store_true", help="skip live reload")
+    args = parser.parse_args()
+    policy, state = power.settings(), power.battery()
+    if args.status:
+        print(power.summary(policy, state))
+        return
+
+    mode = args.mode
+    if mode is None:
+        active = power.active_override_mode()
+        if active not in LABELS:
+            active = power.desired_mode(policy, state)
+        mode = {"on": "off", "off": "shader-off", "shader-off": "on"}[active]
+
+    updates = {"MODE": mode}
+    if mode == "on" and policy["PRESET"] == "quiet-reading":
+        updates["PRESET"] = "observatory"
+    policy = power.update_policy(updates, policy)
+    power.apply_policy(policy, state, force=True)
+    reloaded = not args.no_reload and power.reload_ghostty()
+    label = LABELS[power.desired_mode(policy, state)]
+    auto = " (auto)" if mode == "auto" else ""
+    print(f"Mode: {label}{auto} — {power.reload_message(reloaded, False)}")
+
+
+if __name__ == "__main__":
+    main()

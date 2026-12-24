@@ -9,6 +9,8 @@
 #define ENABLE_TYPING_TWINKLE 1     // Cursor-change sparkle pulses
 #define ENABLE_FORE_DUST 1          // Drifting foreground motes
 #define ENABLE_FOCUS_WAKE 1         // Focus ripple and inactive slate tint
+#define ENABLE_GRAV_WAVES 1         // 3-body spiral & cursor quadrupolar waves
+#define ENABLE_HOTSPOT_FLARES 1     // Kerr BH1 inner-ISCO magnetic reconnection flares
 
 // Trinary system
 #define BINARY_POS vec2(0.76, 0.62) // Screen UV, bottom-left origin
@@ -16,6 +18,8 @@
 #define BH1_MASS 0.62               // Primary lens scale
 #define BH1_RADIUS 0.62             // Primary capture radius
 #define BH1_SPIN 0.92               // Prograde Kerr, range -0.98 to 0.98
+#define BH1_FLARE_INTENSITY 0.85    // Peak inner-ISCO hot-spot brightness
+#define BH1_FLARE_PERIOD 16.0       // Average hot-spot flare cycle period in seconds
 #define BH2_MASS 0.38               // Secondary Schwarzschild lens scale
 #define BH2_RADIUS 0.38             // Secondary capture radius
 #define BH2_SPIN 0.0                // Schwarzschild at zero
@@ -27,6 +31,8 @@
 #define BINARY_EXPOSURE 1.0         // Plasma brightness
 #define BINARY_BRIDGE_INTENSITY 0.85 // Outer torus and inflow
 #define BINARY_LENS_STRENGTH 1.0    // Plate deflection
+#define GW_STRENGTH 1.0             // 3-body spiral gravitational wave strain
+#define GW_WAVELENGTH 0.22          // Spiral spatial wavelength in window heights
 
 // Pulsar, primary jets and spectral transfer
 #define NS_MASS 0.14
@@ -45,11 +51,12 @@
 #define CURSOR_DISPERSION 0.55
 #define CURSOR_LENS_RADIUS_PX 96.0  // Persistent lens extent in pixels
 #define CURSOR_LENS_STRENGTH 1.0    // Einstein deflection
+#define CURSOR_GLIDE_SPEED 20.0     // Exponential cursor lens glide rate in 1/s
 #define CURSOR_SHADOW_STRENGTH 0.42 // Exterior shadow depth
 #define CURSOR_PHOTON_RIM 0.36      // Warm edge sheen
 #define JUMP_WAVE_DURATION 0.40     // Wave lifetime in seconds
 #define JUMP_WAVE_RADIUS_PX 145.0   // Maximum wave radius in pixels
-#define JUMP_WAVE_STRENGTH 1.0      // Radial refraction
+#define JUMP_WAVE_STRENGTH 1.0      // Wave refraction
 #define JUMP_DOPPLER_STRENGTH 0.55  // Leading blue and trailing red tint
 #define FOCUS_WAKE_STRENGTH 0.75    // Refraction and warm rim on refocus
 
@@ -200,17 +207,30 @@ bool cursorOptics(vec2 delta, vec2 curCenter, float age, float pulse,
         vec2 q = abs(delta) - halfSize;
         float dBox = length(max(q, vec2(0))) + min(max(q.x, q.y), 0.0);
         if (dBox <= 0.0) return false;
-        float r = length(delta);
-        vec2 dir = delta / max(r, 1e-4);
+
+        // Only the lens glides. The horizon and rim stay on the active cell.
+        vec2 prevCenter = iPreviousCursor.xy + vec2(0.5, -0.5) * iPreviousCursor.zw;
+        vec2 jump = curCenter - prevCenter;
+        float travel = length(jump);
+        bool validMove = iTimeCursorChange > 0.0 && iPreviousCursor.z > 0.0 && iPreviousCursor.w > 0.0
+                      && travel > 0.5 && travel < 0.85 * length(iResolution.xy);
+        vec2 lensCenter = curCenter;
+        if (validMove) {
+            float glide = 1.0 - exp(-age * max(CURSOR_GLIDE_SPEED, 1.0));
+            lensCenter = mix(prevCenter, curCenter, glide);
+        }
+        vec2 lensDelta = (curCenter + delta) - lensCenter;
+        float rLens = length(lensDelta);
+        vec2 dirLens = lensDelta / max(rLens, 1e-4);
         float radius = max(CURSOR_LENS_RADIUS_PX, 1e-4);
-        float taper = (1.0 - smoothstep(0.38 * radius, radius, r)) * smoothstep(0.0, 2.0, dBox);
+        float taper = (1.0 - smoothstep(0.38 * radius, radius, rLens)) * smoothstep(0.0, 2.0, dBox);
         float bend = CURSOR_LENS_STRENGTH * taper * square(0.34 * radius)
-                   / max(dot(delta, delta) + square(0.12 * radius), 1e-4);
-        offset -= delta * bend;
+                   / max(dot(lensDelta, lensDelta) + square(0.12 * radius), 1e-4);
+        offset -= lensDelta * bend;
         float arc = exp(-square((bend - 1.0) * 3.8));
         cursorG -= taper * CURSOR_LENS_STRENGTH * (0.09 * exp(-0.12*dBox) + 0.07 * arc);
 #if ENABLE_RELATIVISTIC_SHIFT
-        dispersion = dir * arc * CURSOR_DISPERSION * RELATIVISTIC_SHIFT_STRENGTH / iResolution.xy;
+        dispersion = dirLens * arc * CURSOR_DISPERSION * RELATIVISTIC_SHIFT_STRENGTH / iResolution.xy;
 #endif
         gain -= (isLight ? 0.14 * CURSOR_SHADOW_STRENGTH : CURSOR_SHADOW_STRENGTH) * exp(-square(dBox * 0.31));
         if (dBox < 5.0) {
@@ -233,16 +253,46 @@ bool cursorOptics(vec2 delta, vec2 curCenter, float age, float pulse,
                     * (0.55 + 0.22 * pulse + flux) * exp(-square((dBox - 0.85) / 1.08));
             }
         }
-        vec2 prevCenter = iPreviousCursor.xy + vec2(0.5,-0.5) * iPreviousCursor.zw;
-        vec2 jump = curCenter - prevCenter;
-        float travel = length(jump);
-        if (travel > 1.5 * max(iCurrentCursor.z, 1.0) && age > 0.0 && age < JUMP_WAVE_DURATION) {
+
+        float r = length(delta);
+        vec2 dir = delta / max(r, 1e-4);
+        float cellW = max(iCurrentCursor.z, 1.0);
+#if ENABLE_GRAV_WAVES
+        if (validMove && age > 0.0) {
+            bool isJump = travel > 1.5 * cellW;
+            float dur = isJump ? JUMP_WAVE_DURATION : 0.24;
+            float maxR = isJump ? JUMP_WAVE_RADIUS_PX : 68.0;
+            float amp = isJump ? 1.0 : 0.28;
+            if (age < dur) {
+                float t = age / max(dur, 1e-4);
+                float rWave = t * maxR;
+                float widthScale = isJump ? 0.085 : 0.11;
+                float envW = exp(-square((r - rWave) * widthScale))
+                           * smoothstep(0.0, 0.09, t) * (1.0 - smoothstep(0.42, 1.0, t))
+                           * smoothstep(0.0, 2.5, dBox);
+                vec2 jDir = jump / travel;
+                float cosA = dot(dir, jDir);
+                float sinA = dir.x * jDir.y - dir.y * jDir.x;
+                float cos2 = 2.0 * cosA * cosA - 1.0;
+                float sin2 = 2.0 * sinA * cosA;
+                vec2 eT = vec2(-dir.y, dir.x);
+                float phaseW = (r - rWave) * 0.22;
+                float oscPlus = cos(phaseW);
+                float oscCross = sin(phaseW);
+                offset += (dir * (cos2 * oscPlus * 0.65) + eT * (sin2 * oscCross * 1.15))
+                        * (8.0 * amp * envW * JUMP_WAVE_STRENGTH);
+                cursorG += 0.52 * cosA * (0.65 + 0.35 * oscPlus) * amp * envW * JUMP_DOPPLER_STRENGTH;
+            }
+        }
+#else
+        if (validMove && travel > 1.5 * cellW && age > 0.0 && age < JUMP_WAVE_DURATION) {
             float t = age / max(JUMP_WAVE_DURATION, 1e-4);
             float wave = exp(-square((r - t * JUMP_WAVE_RADIUS_PX) * 0.35))
                        * smoothstep(0.0, 0.09, t) * (1.0 - smoothstep(0.42, 1.0, t));
             offset += 8.0 * dir * wave * JUMP_WAVE_STRENGTH;
             cursorG += 0.52 * dot(dir, jump / travel) * wave * JUMP_DOPPLER_STRENGTH;
         }
+#endif
     }
 #endif
     return true;
@@ -450,6 +500,7 @@ void diskCrossing(vec3 ro, vec3 nextPos, vec3 rd, vec3 center, vec3 vel,
     float r2 = dot(plane,plane) + 1e-6;
     float invR = inversesqrt(r2), u = r2 * invR;
     float density, heat;
+    float uIsco = 1.42;
     if (outerDisk) {
         if (u < 0.24 || u > 1.75) return;
         float torus = smoothstep(0.93,1.24,u) * (1.0 - smoothstep(1.30,1.75,u));
@@ -459,8 +510,8 @@ void diskCrossing(vec3 ro, vec3 nextPos, vec3 rd, vec3 center, vec3 vel,
         density = BINARY_BRIDGE_INTENSITY * (0.24*torus + 0.64*stream);
         heat = 0.48 - 0.14*u + 0.18*stream;
     } else {
-        float uIsco = spinA >= 0.0 ? mix(1.42, 0.96, clamp(spinA, 0.0, 0.98))
-                                   : mix(1.42, 1.85, clamp(-spinA, 0.0, 0.98));
+        uIsco = spinA >= 0.0 ? mix(1.42, 0.96, clamp(spinA, 0.0, 0.98))
+                             : mix(1.42, 1.85, clamp(-spinA, 0.0, 0.98));
         float plungeFrac = clamp((u - 0.72*uIsco) / (0.45*uIsco), 0.06, 1.0);
         grav *= plungeFrac * inversesqrt(plungeFrac);
         density = smoothstep(0.76*uIsco, 1.12*uIsco, u) * (1.0 - smoothstep(1.55,2.85,u));
@@ -484,6 +535,29 @@ void diskCrossing(vec3 ro, vec3 nextPos, vec3 rd, vec3 center, vec3 vel,
     float alpha = 1.0 - exp(-density * (0.32 + 1.7*n));
     float glow = 0.10 + 1.65 * square(smoothstep(0.14,0.91,n));
     light += trans * alpha * glow * (1.0 + 0.35 * stir) * heat * color * beaming(g);
+#if ENABLE_HOTSPOT_FLARES
+    if (!outerDisk && abs(spinA) > 0.05 && BH1_FLARE_INTENSITY > 0.001) {
+        float period = max(BH1_FLARE_PERIOD, 4.0);
+        float cycleId = floor(iTime / period);
+        float cycleT = fract(iTime / period);
+        if (cycleT > 0.38 && cycleT < 0.94) {
+            float fAge = (cycleT - 0.38) / 0.56;
+            float env = smoothstep(0.0, 0.14, fAge) * (1.0 - smoothstep(0.45, 1.0, fAge));
+            float rSpot = uIsco * mix(1.08, 1.38, hash21(vec2(cycleId, 3.7)));
+            // Negative sign aligns orbital azimuth with tangent = vec3(plane.y, 0, -plane.x)
+            float spotAngle = hash21(vec2(cycleId, 9.1)) * 6.2831853
+                            - fAge * period * 0.56 * 2.2 * sign(BINARY_DISK_SPEED);
+            float sigmaPhi = 0.22 + 0.55 * fAge;
+            float sigmaR = 0.16 + 0.10 * fAge;
+            vec2 spotDir = vec2(cos(spotAngle), sin(spotAngle));
+            float dCos = dot(plane * invR, spotDir);
+            float dPhi2 = max(0.0, 2.0 * (1.0 - dCos));
+            float dR = (u - rSpot) / sigmaR;
+            float spot = env * exp(-0.5 * (dR * dR + dPhi2 / square(sigmaPhi)));
+            light += trans * thermal(1.18 * spectralFactor(g)) * beaming(g) * spot * BH1_FLARE_INTENSITY * 1.45;
+        }
+    }
+#endif
     trans *= 1.0 - alpha;
 }
 
@@ -714,6 +788,32 @@ vec3 starlight(vec3 glyph, vec3 hBg, vec3 plasmaLight, vec3 paperGround, bool is
     return mix(neutral, glyph * gain, smoothstep(0.04, 0.08, sat));
 }
 
+#if ENABLE_BINARY_BH && ENABLE_GRAV_WAVES
+// Outgoing two-arm spiral with radial and tangential strain in pixels.
+void gravWave(vec2 pBin, out vec2 gwOffset, out float gwG) {
+    float rBin = length(pBin);
+    float binScale = max(BINARY_SCALE, 1e-4);
+    if (rBin <= 0.35 * binScale) {
+        gwOffset = vec2(0.0);
+        gwG = 1.0;
+        return;
+    }
+    vec2 eR = pBin / rBin;
+    vec2 eT = vec2(-eR.y, eR.x);
+    float env = smoothstep(0.35 * binScale, 0.95 * binScale, rBin) / (1.0 + 2.4 * rBin);
+
+    float phi = atan(pBin.y, pBin.x);
+    float k = 6.2831853 / max(GW_WAVELENGTH, 0.04);
+    float orbT = iTime * BINARY_ORBIT_SPEED * ORBIT_OMEGA_SCALE;
+    float omegaGW = 2.0 * BINARY_ORBIT_SPEED * ORBIT_OMEGA_SCALE * 2.2;
+    float wavePhase = 2.0 * phi - k * rBin + omegaGW * iTime + 0.35 * sin(3.0 * orbT);
+    float hPlus = cos(wavePhase);
+    float hCross = sin(wavePhase);
+    gwOffset = (eR * hPlus * 0.45 + eT * hCross * 0.85) * (GW_STRENGTH * 2.4 * env);
+    gwG = 1.0 + 0.015 * hPlus * env * GW_STRENGTH;
+}
+#endif
+
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 res = max(iResolution.xy, vec2(1.0));
     vec2 uv = fragCoord / res;
@@ -762,6 +862,16 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float grad = length(h.textGrad);
     offset += h.textGrad / max(grad, 1e-4) * smoothstep(0.0, 3.0, grad) * TEXT_LENS_PX;
 #endif
+#if ENABLE_BINARY_BH
+    vec2 pBin = (uv - BINARY_POS) * res / max(res.y, 1e-4);
+#endif
+#if ENABLE_BINARY_BH && ENABLE_GRAV_WAVES
+    vec2 gwOffset;
+    float gwG;
+    gravWave(pBin, gwOffset, gwG);
+    offset += gwOffset;
+    cursorG *= gwG;
+#endif
     // Flat fills distinct from the ground have no plate detail to refract.
     float detail = smoothstep(0.0000001, 0.000006, h.localVariance);
     float bgError = isLightMode ? length(term.rgb - iBackgroundColor * term.a)
@@ -788,7 +898,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 #if ENABLE_BINARY_BH
     float stir = (iFocus > 0 && iTimeCursorChange > 0.0)
                ? exp(-sinceType * 1.15) * TYPE_STIR_STRENGTH : 0.0;
-    vec2 pBin = (uv - BINARY_POS) * res / max(res.y, 1e-4);
     if (isText < 0.99 && flatFill < 1.0) {
         sceneBg = trinaryScene(pBin, res, uvBase, bgLensedBase, sceneBg, sparkle, cursorG, stir,
                                paperGround, isLightMode, plasmaLight, binaryAlpha);

@@ -2,9 +2,11 @@
 """Apply the Ghostty appearance and animation policy once."""
 import argparse
 import os
+from pathlib import Path
 import sys
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import space_power as power
 
 
@@ -23,7 +25,7 @@ def main():
     changed = power.apply_policy(policy, state, force=args.force, missing_only=missing_only)
     if changed and not args.no_reload:
         restart = was_glass != (policy["PRESET"] == "liquid-glass")
-        print(power.reload_message(power.reload_ghostty(), restart))
+        print(power.reload_message(power.reload_ghostty(interactive=False), restart))
 
 
 if __name__ == "__main__":

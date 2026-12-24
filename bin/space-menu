@@ -1,37 +1,31 @@
 #!/usr/bin/env python3
-"""Single-key controls for the Ghostty deep field."""
+"""Open the Ghostty Observatory editor. With redirected input or output, show status."""
 import argparse
+from collections import deque
+from decimal import Decimal
 import os
 from pathlib import Path
 import re
 import select
+import shutil
+import signal
 import subprocess
 import sys
 import termios
+import time
 import tty
 from xml.sax.saxutils import escape
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import space_power as power
+from space_shader import Shader, literal
 
-SHADER = power.ROOT / "shaders/deepfield-singularity.glsl"
 LABEL = "com.ghostty-observatory.power"
 DOMAIN = f"gui/{os.getuid()}"
 SERVICE = f"{DOMAIN}/{LABEL}"
 AGENT = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 TEMPLATE = power.ROOT / "launchd" / "com.ghostty-observatory.power.plist.in"
-PRESET_KEYS = {"o": "observatory", "y": "daytime", "d": "quiet-reading", "l": "liquid-glass"}
-LAYERS = [
-    ("ENABLE_BINARY_BH", "Trinary Black Holes & Raymarch"),
-    ("ENABLE_NEUTRON_STAR", "Optical Neutron Star / Pulsar"),
-    ("ENABLE_BH_JETS", "BH1 Polar Synchrotron Jets"),
-    ("ENABLE_RELATIVISTIC_SHIFT", "Relativistic Wavelength Shift"),
-    ("ENABLE_CURSOR_SINGULARITY", "Cursor Lens, Feeding & Jump Wave"),
-    ("ENABLE_TEXT_LENS", "Text Gravitational Moat Lens"),
-    ("ENABLE_TYPING_TWINKLE", "Diamond Typing Sparkles"),
-    ("ENABLE_FORE_DUST", "Foreground Cosmic Dust"),
-    ("ENABLE_FOCUS_WAKE", "Focus Wake & Inactive Tint"),
-]
 
 
 def loaded(service):
@@ -84,115 +78,418 @@ def toggle_agent():
     return "Watcher installed."
 
 
-def switch(source, name):
-    return re.search(rf"^#define[ \t]+{name}[ \t]+([01])\b", source, re.M)
+TABS = ("Presets & Power", "Layers", "Trinary", "Pulsar & Waves", "Cursor", "Typography", "Plate & Dust")
+PRESETS = dict(zip(power.PRESETS, ("Observatory", "Daytime Palomar", "Quiet Reading", "Liquid Glass")))
+POLICY = {
+    "MODE": "Cycle auto / on / off / shader-off",
+    "PAUSE_ON_BATTERY": "Pause animation on battery in auto mode",
+    "DISABLE_SHADER_ON_BATTERY": "Disable the shader on battery, overriding pause",
+    "MIN_BATTERY_PCT": "Pause below this charge in auto mode",
+    "FOLLOW_SYSTEM_THEME": "Follow the macOS light or dark appearance",
+    "Background Watcher": "Install or remove the 30-second launchd power and theme watcher",
+}
+STEPS = {"left": -1, "right": 1, "-": -1, "+": 1, "[": -0.25, "]": 0.25, "{": -4, "}": 4}
+ESC = "\x1b"
+RESET = ESC + "[0m"
+ICE = ESC + "[38;2;125;224;238m"
+MUTED = ESC + "[38;2;147;163;196m"
+GOLD = ESC + "[38;2;255;198;124m"
+ACTIVE = ESC + "[48;2;32;57;83;38;2;198;247;255;1m"
 
 
-def display():
+def category(knob):
+    if knob.kind == "switch":
+        return 1
+    for tab, prefixes in enumerate((
+        ("BINARY_", "BH1_", "BH2_"),
+        ("NS_", "JET_", "GW_", "RELATIVISTIC_"),
+        ("CURSOR_", "JUMP_", "FOCUS_"),
+        ("TEXT_", "HALO_", "UNFOCUSED_"),
+    ), 2):
+        if knob.name.startswith(prefixes):
+            return tab
+    return 6
+
+
+def apply(updates):
     policy = power.settings()
-    print("GHOSTTY   /   GRANDMASTER TRINARY\n")
-    print(power.summary(policy, power.battery()))
-    print("\n[o] Observatory (Dark)      [y] Daytime Palomar (Light)")
-    print("[d] Quiet Reading (~0% idle GPU)   [l] Liquid Glass (Cmd+Q restart)")
-    print(f"[t] Follow macOS Dark/Light   {policy['FOLLOW_SYSTEM_THEME']}")
-    print(f"[a] Cycle animation mode   {policy['MODE']}")
-    print(f"[b] Pause on battery       {policy['PAUSE_ON_BATTERY']}")
-    print(f"[p] Minimum battery        {policy['MIN_BATTERY_PCT']}%")
-    states = []
-    for path, _, running in watchers():
-        label = "LEGACY " if path != AGENT else ""
-        state = "LOADED" if running else "STOPPED"
-        states.append(label + ("INSTALLED" if path.exists() else "PLIST MISSING") + " & " + state)
-    status = ", ".join(states) or "NOT INSTALLED"
-    print(f"[w] Install/remove launchd watcher   {status}\n")
-    source = power.read(SHADER)
-    for i, (name, label) in enumerate(LAYERS, 1):
-        match = switch(source, name)
-        state = ("ON" if match[1] == "1" else "OFF") if match else "?"
-        print(f"[{i}] {state:3}   {label}")
-    print("\n[r] Apply & reload     [q] Quit")
+    if updates.get("MODE") == "on" and policy["PRESET"] == "quiet-reading":
+        updates["PRESET"] = "observatory"
+    if updates.get("PRESET") in ("observatory", "daytime", "liquid-glass") and policy["MODE"] == "shader-off":
+        updates.setdefault("MODE", "auto")
+    new = power.update_policy(updates, policy)
+    power.apply_policy(new, power.battery())
+    return (policy["PRESET"] == "liquid-glass") != (new["PRESET"] == "liquid-glass")
 
 
-def handle(key):
-    if key == "w":
-        return toggle_agent()
-    policy = power.settings()
-    was_glass = policy["PRESET"] == "liquid-glass"
-    if key in "123456789":
-        name = LAYERS[int(key)-1][0]
-        source = SHADER.read_text()
-        match = switch(source, name)
-        if not match:
-            return f"No binary definition for {name}."
-        power.save(SHADER, source[:match.start(1)] + str(1-int(match[1])) + source[match.end(1):])
-    elif key in PRESET_KEYS or key in "tabp":
-        if key in PRESET_KEYS:
-            name = "PRESET"
-            value = PRESET_KEYS[key]
-        elif key == "a":
-            name = "MODE"
-            value = {"auto": "on", "on": "off", "off": "auto"}[policy[name]]
-        elif key in "bt":
-            name = "PAUSE_ON_BATTERY" if key == "b" else "FOLLOW_SYSTEM_THEME"
-            value = "false" if policy[name] == "true" else "true"
+def pill(on):
+    return "[● ON]" if on else "[○ OFF]"
+
+
+def gauge(value, low, high, width):
+    if width < 6:
+        return ""
+    fill = round(width * (float(value) - low) / (high - low))
+    fill = max(0, min(width, fill))
+    return "  " + "━" * fill + "┄" * (width - fill)
+
+
+class Editor:
+    def __init__(self):
+        self.shader = Shader()
+        self.tab = self.index = self.top = 0
+        self.modal = self.query = self.entry = self.message = ""
+        self.live = power.ghostty_running() and power.automation_permitted()
+        self.refresh()
+
+    def refresh(self):
+        self.policy = power.settings()
+        self.knobs = self.shader.read()
+        self.state = power.battery()
+        self.override = power.active_override_mode()
+        self.jobs = list(watchers())
+        self.next_refresh = time.monotonic() + 5
+
+    def rows(self):
+        items = [(0, name, 0, title, "Select preset • " + title) for name, title in PRESETS.items()]
+        items.extend((0, name, 0, name, desc) for name, desc in POLICY.items())
+        for k in self.knobs.values():
+            for axis, suffix in enumerate((" X", " Y") if k.kind == "vec2" else ("",)):
+                items.append((category(k), k.name, axis, k.name + suffix, k.description))
+        if self.query or self.modal == "search":
+            return [row for row in items if self.query.lower() in " ".join(
+                (row[1], row[3], row[4])).lower()]
+        return [row for row in items if row[0] == self.tab]
+
+    def value(self, row, width):
+        _, name, axis, _, _ = row
+        if name in PRESETS:
+            return "● selected" if self.policy["PRESET"] == name else "○"
+        if name == "Background Watcher":
+            if not self.jobs:
+                return pill(False)
+            state = "loaded" if any(job[2] for job in self.jobs) else "stopped"
+            return ("legacy " if any(job[0] != AGENT for job in self.jobs) else "") + state
+        if name == "MODE":
+            return self.policy[name]
+        if name == "MIN_BATTERY_PCT":
+            pct = self.policy[name]
+            return pct + "%" + gauge(pct, 0, 100, width)
+        if name in POLICY:
+            return pill(self.policy[name] == "true")
+        k = self.knobs[name]
+        if k.kind == "switch":
+            return pill(k.raw == "1")
+        v = k.values[axis]
+        return literal(v) + gauge(v, k.spec.low, k.spec.high, width)
+
+    def draw(self):
+        w, h = shutil.get_terminal_size()
+        w = max(1, w - 1)
+        rows = self.rows()
+        self.index = min(self.index, max(0, len(rows)-1))
+        current = rows[self.index] if rows else None
+        source, pct, _ = self.state
+        charge = source.replace(" Power", "") + (f" {pct}%" if pct is not None else "")
+        status = "[LIVE RELOAD OK]" if self.live else "[MANUAL RELOAD]"
+        title = "✦ GHOSTTY OBSERVATORY"
+        lines = []
+
+        def line(s, color=MUTED):
+            lines.append(color + s[:w] + RESET)
+
+        if h >= 6:
+            if w >= 38:
+                line(title.ljust(min(w, 96)-len(status)) + status, ICE)
+            else:
+                line(title, ICE)
+        if h >= 8:
+            line(f"Preset {self.policy['PRESET']}   Mode {self.policy['MODE']}   {charge}")
+            line(f"power-mode.conf  {self.override}" + (f"   {status}" if w < 38 else ""))
+        if h >= 5:
+            tabs = list(TABS)
+            tabs[1] += f" ({sum(k.kind == 'switch' for k in self.knobs.values())})"
+            if self.query or self.modal == "search":
+                line(f"/ {self.query}   •   {len(rows)} results", ICE)
+            else:
+                # Keep the active tab in view as the window narrows.
+                labels = [f"{i+1} {t}" for i, t in enumerate(tabs)]
+                labels[self.tab] = f"[{labels[self.tab]}]"
+                left, right = 0, len(labels)
+                while right-left > 1 and len("  ".join(labels[left:right])) > w:
+                    if self.tab-left > right-1-self.tab:
+                        left += 1
+                    else:
+                        right -= 1
+                line("  ".join(labels[left:right]), ICE)
+
+        detail = current[4] if current else "No matches"
+        if current and current[1] in self.knobs:
+            spec = self.knobs[current[1]].spec
+            detail = f"{spec.low:g} … {spec.high:g}   default {spec.default}   {detail}"
+        footer = "↑↓ move  ←→ adjust  Enter edit  / search  r/R reset  Tab/1–7 tabs  q quit"
+        if self.modal == "edit":
+            footer = f"{current[3]} > {self.entry}▏"[-w:] if current else "Esc cancel"
+        elif self.modal == "confirm":
+            footer = "Reset all shader knobs? [y/n]"
+        elif self.modal == "search":
+            footer = f"/ {self.query}▏  Enter select  Esc clear"
+        elif self.query:
+            footer = "Filtered • Esc clear   ↑↓ move   Enter edit   q quit"
+        extra = int(h >= 7) + int(h >= 11)
+        count = max(1, h - len(lines) - extra - 1)
+        self.top = max(0, min(self.top, self.index, len(rows)-count), self.index-count+1)
+        for i in range(self.top, self.top + count):
+            if i >= len(rows):
+                line("  No matches" if not rows and i == 0 else "")
+                continue
+            row = rows[i]
+            bar_width = min(26, w-47)
+            val = self.value(row, bar_width)
+            if bar_width >= 6 and row[1] not in PRESETS:
+                val = val.rjust(10 + bar_width)
+            size = max(1, min(33, w-4-len(val)))
+            label = row[3] if len(row[3]) <= size else ("…" + row[3][-size:][1:])
+            selected = i == self.index
+            text = ("› " if selected else "  ") + label.ljust(size) + "  " + val
+            line(text.ljust(min(w, 96)), ACTIVE if selected else RESET)
+        if h >= 7:
+            line(self.message or detail, GOLD if self.message else MUTED)
+        if h >= 11:
+            pos = f"{self.index+1 if rows else 0}/{len(rows)}"
+            line(f"{pos}   [ ] fine ×¼   {{ }} coarse ×4   Space toggle   Shift+Tab back")
+        line(footer, ICE)
+        sys.stdout.write(ESC + "[H" + (ESC+"[K\r\n").join(lines[-h:]) + ESC + "[K")
+        sys.stdout.flush()
+
+    def changed(self, restart=False):
+        self.live = power.reload_ghostty()
+        self.message = power.reload_message(self.live, restart)
+        self.knobs = self.shader.read()
+        self.policy = power.settings()
+        self.override = power.active_override_mode()
+
+    def change(self, row, key):
+        _, name, axis, _, _ = row
+        delta = STEPS.get(key)
+        exact = self.entry.strip() if self.modal == "edit" else None
+        if name == "Background Watcher":
+            if delta is None:
+                self.message = toggle_agent()
+                self.refresh()
+            return
+        if name in PRESETS:
+            updates = {"PRESET": name}
+        elif name == "MODE":
+            i = power.MODES.index(self.policy[name])
+            updates = {name: power.MODES[(i + (-1 if delta and delta < 0 else 1)) % len(power.MODES)]}
+        elif name == "MIN_BATTERY_PCT":
+            if exact is not None:
+                if not re.fullmatch("[0-9]{1,3}", exact) or int(exact) > 100:
+                    raise ValueError("Enter a whole percentage from 0 to 100")
+                pct = int(exact)
+            elif delta:
+                pct = max(0, min(100, int(self.policy[name]) + int(4*delta)))
+            else:
+                self.modal = "edit"
+                return
+            updates = {name: str(pct)}
+        elif name in POLICY:
+            updates = {name: "false" if self.policy[name] == "true" else "true"}
         else:
-            name = "MIN_BATTERY_PCT"
-            value = input("Minimum battery % (0-100) > ").strip()
-            if not re.fullmatch(r"[0-9]{1,3}", value) or int(value) > 100:
-                return "Enter a whole number from 0 to 100."
-        source = power.read(power.POLICY)
-        line = f"{name}={value}"
-        source, count = re.subn(rf"^[ \t]*{name}[ \t]*=[^#\n]*", line, source, flags=re.M)
-        power.save(power.POLICY, source if count else source.rstrip() + "\n" + line + "\n")
-        policy[name] = value
-    elif key != "r":
-        return "Choose a listed key."
+            k = self.knobs[name]
+            if key == "r":
+                raw = k.spec.default
+            elif k.kind == "switch":
+                raw = str(1-int(k.raw))
+            elif delta:
+                values = k.values
+                lo, hi, step = map(lambda v: Decimal(str(v)), (k.spec.low, k.spec.high, k.spec.step))
+                values[axis] = max(lo, min(hi, values[axis] + step*Decimal(str(delta))))
+                raw = ", ".join(map(literal, values))
+            elif exact is not None:
+                raw = exact
+                if k.kind == "vec2" and "," not in raw:
+                    parts = list(map(literal, k.values))
+                    parts[axis] = exact
+                    raw = ", ".join(parts)
+            else:
+                self.modal = "edit"
+                return
+            self.shader.save({name: raw})
+            self.changed()
+            return
+        self.changed(apply(updates))
 
-    is_glass = policy["PRESET"] == "liquid-glass"
-    restart = was_glass != is_glass or (is_glass and key in ("l", "r"))
-    power.apply_policy(policy, power.battery(), force=True)
-    reloaded = power.reload_ghostty()
-    return power.reload_message(reloaded, restart)
+    def handle(self, key):
+        self.message = ""
+        rows = self.rows()
+        if key == ESC or (key == "q" and self.modal != "search"):
+            if self.modal:
+                if self.modal == "search":
+                    self.query = ""
+                self.modal = self.entry = ""
+            elif key == ESC and self.query:
+                self.query = ""
+                self.index = 0
+            else:
+                return False
+        elif self.modal == "confirm":
+            if key.lower() in ("y", "n"):
+                self.modal = ""
+                if key.lower() == "y":
+                    self.shader.save({name: k.spec.default for name, k in self.knobs.items()})
+                    self.changed()
+        elif self.modal == "edit":
+            if key == "\n" and rows:
+                self.change(rows[self.index], key)
+                self.modal = self.entry = ""
+            elif key in ("\x7f", "\b"):
+                self.entry = self.entry[:-1]
+            elif key.isprintable() and len(key) == 1 and len(self.entry) < 140:
+                self.entry += key
+        elif self.modal == "search" and key not in ("up", "down"):
+            if key == "\n":
+                self.modal = ""
+            else:
+                if key in ("\x7f", "\b"):
+                    self.query = self.query[:-1]
+                elif key.isprintable() and len(key) == 1:
+                    self.query += key
+                self.index = self.top = 0
+        elif key in ("up", "down", "j", "k") and rows:
+            self.index = (self.index + (1 if key in ("down", "j") else -1)) % len(rows)
+        elif key in ("\t", "backtab") or key in "1234567":
+            self.tab = int(key)-1 if key.isdigit() else (self.tab + (1 if key == "\t" else -1)) % 7
+            self.index = self.top = 0
+            self.query = ""
+        elif key == "/":
+            self.modal, self.query, self.index = "search", "", 0
+        elif key == "R":
+            self.modal = "confirm"
+        elif rows and (key in STEPS or key in (" ", "\n") or
+                       (key == "r" and rows[self.index][1] in self.knobs)):
+            self.change(rows[self.index], key)
+        return True
 
 
-def get_key():
-    fd = sys.stdin.fileno()
-    saved = termios.tcgetattr(fd)
-    try:
-        tty.setcbreak(fd)
-        if select.select([fd], [], [], 5)[0]:
-            return os.read(fd, 1).decode("ascii", errors="replace").lower() or "q"
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+def read_key(fd, pending):
+    key = (pending.popleft() if pending else os.read(fd, 1)).decode("ascii", errors="replace")
+    if not key:
+        raise EOFError
+    if key != ESC:
+        return "\n" if key == "\r" else key
+    if not select.select([fd], [], [], 0.04)[0]:
+        return ESC
+    prefix = os.read(fd, 1)
+    if prefix not in (b"[", b"O"):
+        pending.append(prefix)
+        return ESC
+    while select.select([fd], [], [], 0.04)[0]:
+        code = os.read(fd, 1)
+        if not code or code >= b"@":
+            return {b"A": "up", b"B": "down", b"C": "right", b"D": "left", b"Z": "backtab"}.get(code)
     return None
 
 
+def run_editor():
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    resized = True
+
+    def resize(*_):
+        nonlocal resized
+        resized = True
+
+    def stop(*_):
+        raise KeyboardInterrupt
+
+    old_term = signal.signal(signal.SIGTERM, stop)
+    old_resize = signal.signal(signal.SIGWINCH, resize)
+    try:
+        tty.setcbreak(fd)
+        print(ESC + "[?1049h" + ESC + "[?25l" + ESC + "[2J", end="", flush=True)
+        pending = deque()
+        editor = Editor()
+        dirty = True
+        while True:
+            if time.monotonic() >= editor.next_refresh:
+                editor.refresh()
+                dirty = True
+            if resized or dirty:
+                resized = dirty = False
+                editor.draw()
+            if pending or select.select([fd], [], [], 0.15)[0]:
+                key = read_key(fd, pending)
+                if key is None:
+                    continue
+                try:
+                    if not editor.handle(key):
+                        break
+                except (ValueError, OSError, subprocess.SubprocessError) as error:
+                    editor.message = str(error)
+                dirty = True
+    finally:
+        try:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+        finally:
+            signal.signal(signal.SIGTERM, old_term)
+            signal.signal(signal.SIGWINCH, old_resize)
+            print(RESET + ESC + "[?25h" + ESC + "[?1049l", end="", flush=True)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--status", action="store_true", help="display settings and exit")
-    if parser.parse_args().status or not (sys.stdin.isatty() and sys.stdout.isatty()):
-        display()
-        return
-    message = ""
-    while True:
-        print("\033[2J\033[H", end="")
-        display()
-        if message:
-            print(f"\033[1;7m {message} \033[0m", flush=True)
-        else:
-            sys.stdout.flush()
-        key = get_key()
-        if key == "q":
+    parser = argparse.ArgumentParser(prog="space", description=__doc__)
+    parser.add_argument("--status", action="store_true", help="report preset, power, watcher and shader settings")
+    commands = parser.add_subparsers(dest="command")
+    for mode, help_text in zip(power.MODES, ("follow power policy", "animate", "pause animation", "disable shader")):
+        commands.add_parser(mode, help=help_text)
+    preset = commands.add_parser("preset", help="select " + ", ".join(power.PRESETS))
+    preset.add_argument("name", choices=power.PRESETS)
+    get = commands.add_parser("get", help="print a shader KNOB")
+    get.add_argument("knob", metavar="KNOB")
+    set_cmd = commands.add_parser("set", help="set KNOB VALUE (0/1, number, 'x, y' or 'vec2(x, y)')")
+    set_cmd.add_argument("knob", metavar="KNOB")
+    set_cmd.add_argument("value", metavar="VALUE")
+    for name, sub in commands.choices.items():
+        if name != "get":
+            sub.add_argument("--no-reload", action="store_true", help="save without reloading Ghostty")
+    parser.epilog = "Append --no-reload to any mode, preset or set command to skip live reload."
+    args = parser.parse_args()
+    if args.status and args.command:
+        parser.error("--status takes no subcommand")
+    if args.command is None:
+        if not args.status and sys.stdin.isatty() and sys.stdout.isatty():
+            run_editor()
             return
-        if key is not None:
-            try:
-                message = handle(key)
-            except (OSError, subprocess.SubprocessError) as error:
-                message = str(error)
+        policy = power.settings()
+        print(power.summary(policy, power.battery()))
+        print(f"PAUSE_ON_BATTERY = {policy['PAUSE_ON_BATTERY']}   MIN_BATTERY_PCT = {policy['MIN_BATTERY_PCT']}")
+        jobs = [f"{path.stem} ({'loaded' if running else 'stopped'})" for path, _, running in watchers()]
+        print("Background Watcher =", ", ".join(jobs) or "not installed")
+        for knob in Shader().read().values():
+            print(knob.name, "=", knob.raw)
+        return
+
+    restart = False
+    if args.command in ("get", "set"):
+        shader = Shader()
+        name = args.knob.upper()
+        if args.command == "get":
+            if name not in shader.read():
+                parser.error(f"Unknown shader knob: {name}")
+            print(shader.knobs[name].raw)
+            return
+        print(name, "=", shader.save({name: args.value})[name])
+    else:
+        restart = apply({"PRESET": args.name} if args.command == "preset" else {"MODE": args.command})
+    print(power.reload_message(not args.no_reload and power.reload_ghostty(), restart))
 
 
 if __name__ == "__main__":
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        print()
+        pass
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"space: {error}")
