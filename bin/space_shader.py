@@ -34,6 +34,7 @@ SPECS = {
     "ENABLE_FOCUS_WAKE": Spec("1", 0.0, 1.0, 1.0, "Focus ripple and inactive slate tint"),
     "ENABLE_GRAV_WAVES": Spec("1", 0.0, 1.0, 1.0, "3-body spiral & cursor quadrupolar waves"),
     "ENABLE_HOTSPOT_FLARES": Spec("1", 0.0, 1.0, 1.0, "Kerr BH1 inner-ISCO magnetic reconnection flares"),
+    "ENABLE_UNFOCUSED_FASTPATH": Spec("1", 0.0, 1.0, 1.0, "Skip heavy cosmic passes on unfocused splits"),
     "BINARY_POS": Spec("vec2(0.76, 0.62)", 0.0, 1.0, 0.01, "Screen UV, bottom-left origin"),
     "BINARY_SCALE": Spec("0.21", 0.01, 1.0, 0.01, "Size in window heights"),
     "BH1_MASS": Spec("0.62", 0.01, 2.0, 0.01, "Primary lens scale"),

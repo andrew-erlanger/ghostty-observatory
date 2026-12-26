@@ -11,6 +11,7 @@
 #define ENABLE_FOCUS_WAKE 1         // Focus ripple and inactive slate tint
 #define ENABLE_GRAV_WAVES 1         // 3-body spiral & cursor quadrupolar waves
 #define ENABLE_HOTSPOT_FLARES 1     // Kerr BH1 inner-ISCO magnetic reconnection flares
+#define ENABLE_UNFOCUSED_FASTPATH 1 // Skip heavy cosmic passes on unfocused splits
 
 // Trinary system
 #define BINARY_POS vec2(0.76, 0.62) // Screen UV, bottom-left origin
@@ -216,7 +217,7 @@ bool cursorOptics(vec2 delta, vec2 curCenter, float age, float pulse,
                       && travel > 0.5 && travel < 0.85 * length(iResolution.xy);
         vec2 lensCenter = curCenter;
         if (validMove) {
-            float glide = 1.0 - exp(-age * max(CURSOR_GLIDE_SPEED, 1.0));
+            float glide = iTimeDelta > 0.12 ? 1.0 : 1.0 - exp(-age * max(CURSOR_GLIDE_SPEED, 1.0));
             lensCenter = mix(prevCenter, curCenter, glide);
         }
         vec2 lensDelta = (curCenter + delta) - lensCenter;
@@ -865,12 +866,15 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 #if ENABLE_BINARY_BH
     vec2 pBin = (uv - BINARY_POS) * res / max(res.y, 1e-4);
 #endif
+    bool fastPath = ENABLE_UNFOCUSED_FASTPATH != 0 && iFocus <= 0 && (iTime - iTimeFocus) > 0.24;
 #if ENABLE_BINARY_BH && ENABLE_GRAV_WAVES
-    vec2 gwOffset;
-    float gwG;
-    gravWave(pBin, gwOffset, gwG);
-    offset += gwOffset;
-    cursorG *= gwG;
+    if (!fastPath) {
+        vec2 gwOffset;
+        float gwG;
+        gravWave(pBin, gwOffset, gwG);
+        offset += gwOffset;
+        cursorG *= gwG;
+    }
 #endif
     // Flat fills distinct from the ground have no plate detail to refract.
     float detail = smoothstep(0.0000001, 0.000006, h.localVariance);
@@ -888,35 +892,41 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     }
     vec3 sparkle = vec3(0);
 #if ENABLE_TYPING_TWINKLE
-    sparkle = scintillation(uvBase * res, bgLensedBase, h.neighborBgLuma,
-                            typeEnv, length(delta), paperGround, isLightMode) * detail * (1.0 - flatFill);
+    if (!fastPath) {
+        sparkle = scintillation(uvBase * res, bgLensedBase, h.neighborBgLuma,
+                                typeEnv, length(delta), paperGround, isLightMode) * detail * (1.0 - flatFill);
+    }
 #endif
     vec3 sceneBg = exposePlate(shiftPlate(bgLensedBase, cursorG, paperGround, isLightMode),
                                paperGround, isLightMode) + sparkle;
     vec3 plasmaLight = vec3(0);
     float binaryAlpha = 0.0;
 #if ENABLE_BINARY_BH
-    float stir = (iFocus > 0 && iTimeCursorChange > 0.0)
-               ? exp(-sinceType * 1.15) * TYPE_STIR_STRENGTH : 0.0;
-    if (isText < 0.99 && flatFill < 1.0) {
-        sceneBg = trinaryScene(pBin, res, uvBase, bgLensedBase, sceneBg, sparkle, cursorG, stir,
-                               paperGround, isLightMode, plasmaLight, binaryAlpha);
-    } else if (isText >= 0.99) {
-        float dist = length(pBin);
-        float boundR = 1.80 * BINARY_SCALE;
-        if (dist < boundR) {
-            float falloff = 1.0 - smoothstep(0.0, max(boundR, 1e-4), dist);
-            plasmaLight = vec3(0.16, 0.09, 0.04) * BINARY_EXPOSURE * falloff;
+    if (!fastPath) {
+        float stir = (iFocus > 0 && iTimeCursorChange > 0.0)
+                   ? exp(-sinceType * 1.15) * TYPE_STIR_STRENGTH : 0.0;
+        if (isText < 0.99 && flatFill < 1.0) {
+            sceneBg = trinaryScene(pBin, res, uvBase, bgLensedBase, sceneBg, sparkle, cursorG, stir,
+                                   paperGround, isLightMode, plasmaLight, binaryAlpha);
+        } else if (isText >= 0.99) {
+            float dist = length(pBin);
+            float boundR = 1.80 * BINARY_SCALE;
+            if (dist < boundR) {
+                float falloff = 1.0 - smoothstep(0.0, max(boundR, 1e-4), dist);
+                plasmaLight = vec3(0.16, 0.09, 0.04) * BINARY_EXPOSURE * falloff;
+            }
         }
     }
 #endif
     if (isBg > 0.0) {
 #if ENABLE_FORE_DUST
-        vec3 dust = dustLayer(fragCoord, 82.0, vec2(0.42, -0.23));
-        if (isLightMode)
-            sceneBg -= FORE_DUST_INTENSITY * 0.55 * (1.0 - flatFill) * vec3(luma(dust)) * vec3(1.10, 1.00, 0.88);
-        else
-            sceneBg += FORE_DUST_INTENSITY * (1.0 - flatFill) * dust;
+        if (!fastPath) {
+            vec3 dust = dustLayer(fragCoord, 82.0, vec2(0.42, -0.23));
+            if (isLightMode)
+                sceneBg -= FORE_DUST_INTENSITY * 0.55 * (1.0 - flatFill) * vec3(luma(dust)) * vec3(1.10, 1.00, 0.88);
+            else
+                sceneBg += FORE_DUST_INTENSITY * (1.0 - flatFill) * dust;
+        }
 #endif
         sceneBg = protectText(sceneBg * gain, h.textCoverage, rim, isLightMode);
         sceneBg = mix(sceneBg, term.rgb, flatFill);
